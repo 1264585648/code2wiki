@@ -1,10 +1,10 @@
 ---
-title: "LLM-Wiki：通用业务知识库与 Agent 外部记忆落地方案"
-source_title: "LLM-Wiki：把大型代码库逐步变成 Agent 外部记忆的落地方案"
-source_url: "https://docs.google.com/document/d/1T8Mu3kpsHl1silfcRecyEO0oAse4AsHD9nxAkHty740"
-created_time: "2026-07-06T05:28:34.957Z"
-modified_time: "2026-07-06T08:59:18.192Z"
-synced_at: "2026-07-06"
+title: 'LLM-Wiki：通用业务知识库与 Agent 外部记忆落地方案'
+source_title: 'LLM-Wiki：把大型代码库逐步变成 Agent 外部记忆的落地方案'
+source_url: 'https://docs.google.com/document/d/1T8Mu3kpsHl1silfcRecyEO0oAse4AsHD9nxAkHty740'
+created_time: '2026-07-06T05:28:34.957Z'
+modified_time: '2026-07-06T08:59:18.192Z'
+synced_at: '2026-07-06'
 format: markdown
 ---
 
@@ -52,34 +52,456 @@ wiki/
 
 ## 三、Business Graph
 
-Business Graph 是业务知识库的事实底座。它不一定一开始就要做成复杂图数据库，但至少要有“实体、关系、来源、版本、权限”这四类能力。没有 Business Graph，Wiki 很容易变成一堆漂亮但不可验证的总结。
+Business Graph 是 LLM-Wiki 的事实索引层和治理中枢，而不是必须一开始就独立部署的图数据库。
+
+它位于原始资料和模块化 Wiki 之间，负责把代码、接口文档、PRD、SOP、指标口径、会议纪要、变更记录等资料中的事实，整理成可验证、可追溯、可更新、可做影响分析的结构化网络。
+
+```text
+原始资料负责保存证据
+Business Graph 负责组织事实
+模块化 Wiki 负责面向人和 Agent 表达知识
+Agent Tools 负责检索、校验、分析和反写
+Error Book 负责记录错误、冲突、过期和修复状态
+```
+
+因此，Business Graph 的重点不是“有没有图数据库”，而是系统是否具备以下能力：
+
+1. 能识别业务实体：模块、概念、规则、流程、接口、系统、角色、指标、页面和来源。
+2. 能表达实体关系：属于谁、依赖谁、使用哪条规则、由谁负责、被哪个页面解释。
+3. 能追溯来源证据：每个关键事实都能回到原始资料、具体位置、版本和更新时间。
+4. 能处理变化：新规则替代旧规则，旧页面进入 stale 状态，冲突规则进入 conflict 状态。
+5. 能继承权限：Wiki 页面和 Agent 回答不能放大原始资料权限。
+6. 能支撑影响分析：从一个规则、接口、字段或系统变更出发，找出受影响模块、流程和页面。
+7. 能支撑反写：Agent 更新 Wiki 时，不是只改 Markdown，而是同步更新事实、来源、状态和关系。
+
+### 这一层能不能去掉
+
+可以去掉复杂图数据库，但不建议去掉 Business Graph 这层能力。
+
+如果只做 Demo，可以先用 Markdown frontmatter、source_refs、backlinks、全文检索和向量检索模拟一个轻量事实图谱。
+
+```yaml
+page_type: flow
+module: finance
+entities:
+  - refund
+  - invoice
+  - approval
+source_refs:
+  - source_id: refund-policy-v3
+    location: section-4
+owner: finance_ops
+confidence: medium
+stale: false
+permission_scope: internal
+```
+
+但是如果目标是企业级 Agent 外部记忆，Business Graph 不应该被删除。删除以后，LLM-Wiki 会退化成 Markdown + 向量检索的文档问答系统，后续会遇到这些问题：
+
+| 缺失能力 | 后果 |
+|---|---|
+| 没有实体层 | 同一个业务概念在多个页面重复出现，难以统一口径。 |
+| 没有关系层 | 无法分析上下游依赖、跨模块流程和变更影响。 |
+| 没有来源层 | Agent 回答无法证明来自哪里，容易产生无来源事实。 |
+| 没有版本层 | 旧规则和新规则混在一起，容易把过期规则当成当前规则。 |
+| 没有权限层 | 私密资料可能被总结进公开 Wiki 或普通回答。 |
+| 没有冲突层 | 指标口径、规则差异会被 LLM 自动揉成一个看似合理的错误结论。 |
+| 没有 owner | 页面过期、冲突和缺失以后没人负责确认。 |
+
+更准确的策略是：
+
+```text
+第一版可以不做图数据库。
+第一版必须做实体、关系、来源、版本、权限、owner、confidence、stale、conflict。
+```
+
+### 和后续步骤的关系
+
+Business Graph 不是孤立模块，它会贯穿 Wiki 生成、Agent 读取、探索补全、增量更新和治理闭环。
+
+| 后续步骤 | Business Graph 的作用 |
+|---|---|
+| 第一批 Wiki 页面生成 | 决定生成哪些页面、页面归属哪个模块、每页引用哪些来源、链接哪些相关页面。 |
+| `wiki_search` | 用实体、别名、模块、页面类型、关系邻居增强搜索。 |
+| `wiki_neighbors` | 返回相关概念、规则、流程、接口、负责人和上下游页面。 |
+| `evidence_check` | 检查页面里的关键事实是否有 source_refs。 |
+| `conflict_check` | 检查同一规则、指标、流程是否存在冲突版本。 |
+| `permission_check` | 根据来源权限、页面权限和用户角色判断是否可见。 |
+| 影响分析 | 从规则、接口、字段、系统或页面出发，遍历受影响模块、流程和 Wiki 页面。 |
+| 反写 Wiki | Agent 先更新结构化事实，再 patch 对应 Wiki 页面，避免只改自然语言。 |
+| 增量更新 | 新资料进入后，定位 affected entities、affected modules 和 affected pages。 |
+| Error Book | 把无来源事实、冲突、过期、断链、权限风险挂回对应实体和页面。 |
+
+一句话：
+
+```text
+Wiki 是 Business Graph 的可读投影。
+Agent Tools 是 Business Graph 的使用接口。
+Error Book 是 Business Graph 的质量反馈。
+反写 Wiki 是 Business Graph 的持续更新机制。
+```
 
 ### 节点类型
 
-Business Module、Concept、Rule、Workflow、Step、Role、Team、System、Document、Metric、Field、Report、Policy、Customer Segment、Product、Plan、Contract Template、SOP、Case、Decision、Change、Owner、Wiki Page。
+第一版不要追求大而全，优先覆盖会影响问答、流程理解、规则执行和影响分析的节点。
+
+| 节点类型 | 说明 |
+|---|---|
+| Business Module | 业务模块，例如 product、finance、customer_service。 |
+| Concept | 业务概念，例如可退款商品、企业客户、订单状态。 |
+| Rule | 业务规则，例如退款时限、审批条件、风控阈值。 |
+| Workflow | 业务流程，例如退款处理流程、合同审批流程。 |
+| Step | 流程步骤，例如提交申请、财务审核、退款打款。 |
+| Role | 业务角色，例如客服、财务运营、合同负责人。 |
+| Team | 组织团队，例如财务组、客服组、产品组。 |
+| System | 业务系统，例如订单系统、审批系统、CRM。 |
+| Interface | 页面入口、API、表单、审批入口。 |
+| Metric | 指标，例如退款率、回款周期、转化率。 |
+| Field | 数据字段，例如 order_status、refund_amount。 |
+| Document | 原始资料，例如 PRD、SOP、FAQ、会议纪要。 |
+| Policy | 制度或政策，例如财务政策、客户补偿政策。 |
+| Decision | 跨团队决策，例如某次规则调整的结论。 |
+| Change | 变更事件，例如规则生效、接口废弃、负责人变更。 |
+| Owner | 负责人或审核人。 |
+| Wiki Page | 最终生成的 Wiki 页面。 |
+
+后续可以再扩展 Customer Segment、Product、Plan、Contract Template、SOP、Case、Report 等节点。
 
 ### 关系类型
 
-- `belongs_to`：概念、规则、流程属于哪个模块。
-- `depends_on`：某个流程依赖另一个流程、系统或角色。
-- `uses_rule`：流程使用某条规则。
-- `defines_metric`：文档定义某个指标。
-- `mentions_concept`：资料提到某个概念。
-- `owned_by`：页面、规则或流程由谁负责。
-- `approved_by`：规则或流程由谁审核。
-- `supersedes`：新规则替代旧规则。
-- `conflicts_with`：两个规则或口径存在冲突。
-- `source_of`：资料是某个事实的来源。
-- `documented_by`：实体被哪个 Wiki 页面解释。
-- `visible_to`：知识对哪些角色可见。
+第一版关系要少而稳定，优先支持页面生成、搜索增强、证据校验、权限校验和影响分析。
 
-### 第一版存储可以使用
+| 关系类型 | 说明 |
+|---|---|
+| `belongs_to` | 概念、规则、流程、接口属于哪个模块。 |
+| `depends_on` | 某个流程、系统、接口依赖另一个实体。 |
+| `uses_rule` | 流程或页面使用某条规则。 |
+| `defines_metric` | 文档或规则定义某个指标口径。 |
+| `mentions_concept` | 文档、页面或流程提到某个概念。 |
+| `owned_by` | 页面、规则、流程、模块由谁负责。 |
+| `approved_by` | 规则、流程、指标由谁审核。 |
+| `supersedes` | 新规则、页面或决策替代旧版本。 |
+| `conflicts_with` | 两个规则、指标或页面存在冲突。 |
+| `source_of` | 原始资料是某个实体或事实的来源。 |
+| `documented_by` | 实体被哪个 Wiki 页面解释。 |
+| `visible_to` | 实体、来源或页面对哪些角色可见。 |
+| `affects` | 某个变更影响某些模块、流程、系统或页面。 |
 
-- SQLite / PostgreSQL：存结构化实体、关系、来源。
-- 全文检索：搜索标题、正文、术语、别名。
-- 向量检索：作为语义召回补充。
-- 对象存储：保存原始文档快照和附件。
-- 权限表：控制不同角色可见范围。
+### 最小事实模型
+
+Business Graph 的核心不是三元组，而是带治理属性的事实记录。每条事实都应该尽量包含 source_refs、version、permission、confidence 和 status。
+
+```json
+{
+  'fact_id': 'fact_refund_enterprise_approval_v3',
+  'subject': '企业客户退款流程',
+  'predicate': 'uses_rule',
+  'object': '企业客户退款审批规则 V3',
+  'source_refs': [
+    {
+      'source_id': 'refund-policy-v3',
+      'location': '第 4 节',
+      'content_hash': 'sha256:...'
+    }
+  ],
+  'version': 'v3',
+  'valid_from': '2026-01-01',
+  'valid_to': null,
+  'permission_scope': 'finance_ops_only',
+  'owner': 'finance_ops',
+  'confidence': 0.86,
+  'status': 'active'
+}
+```
+
+状态建议统一为：
+
+```text
+active       当前有效
+stale        疑似过期
+conflict     存在冲突
+draft        待确认
+deprecated   已废弃但保留历史
+restricted   权限受限
+```
+
+### 第一版存储方案
+
+第一版建议使用 PostgreSQL 或 SQLite，不要急着引入复杂图数据库。
+
+```text
+SQLite / PostgreSQL：存实体、关系、来源、版本、权限、状态
+全文检索：搜索标题、正文、术语、别名
+向量检索：作为语义召回补充
+对象存储：保存原始文档快照和附件
+权限表：控制来源、页面、实体的可见范围
+Markdown 文件：存最终 Wiki 页面
+```
+
+最小表结构可以这样设计：
+
+```sql
+CREATE TABLE entity (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  aliases TEXT,
+  module TEXT,
+  owner TEXT,
+  version TEXT,
+  confidence REAL,
+  status TEXT,
+  valid_from TEXT,
+  valid_to TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE relation (
+  id TEXT PRIMARY KEY,
+  from_entity_id TEXT NOT NULL,
+  relation_type TEXT NOT NULL,
+  to_entity_id TEXT NOT NULL,
+  source_ref_id TEXT,
+  confidence REAL,
+  status TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE source_ref (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  source_type TEXT,
+  title TEXT,
+  uri TEXT,
+  location TEXT,
+  content_hash TEXT,
+  version TEXT,
+  permission_scope TEXT,
+  captured_at TEXT
+);
+
+CREATE TABLE wiki_page (
+  path TEXT PRIMARY KEY,
+  page_type TEXT,
+  title TEXT,
+  module TEXT,
+  entity_ids TEXT,
+  source_ref_ids TEXT,
+  owner TEXT,
+  confidence REAL,
+  stale_status TEXT,
+  permission_scope TEXT,
+  updated_at TEXT
+);
+```
+
+### 构建流程
+
+Business Graph 的构建流程应该放在 Wiki 页面生成之前。
+
+```text
+文档解析
+  → 提取正文、表格、标题、作者、更新时间、权限、来源链接
+  → chunk 切分
+  → 实体抽取：模块、概念、规则、流程、角色、系统、指标、入口、决策
+  → 关系抽取：belongs_to、depends_on、uses_rule、owned_by、source_of
+  → 实体消歧：退款 / refund / 退款处理 是否为同一概念
+  → 来源绑定：每个关键事实绑定 source_refs
+  → 权限继承：实体和页面继承最高敏感来源权限
+  → 冲突检测：同一规则、指标、流程是否存在多个不一致版本
+  → 版本判断：新规则是否 supersedes 旧规则
+  → 写入 Business Graph
+```
+
+不要让 LLM 直接把所有资料总结成 Wiki。更稳的方式是：
+
+```text
+先抽事实
+再建关系
+再生成页面
+最后做校验
+```
+
+### Wiki 生成如何使用 Business Graph
+
+生成一个 Wiki 页面时，不应该只把相似 chunk 塞给 LLM，而应该从 Graph 组织上下文。
+
+```text
+选择页面主题
+  → 找到主实体
+  → 获取一跳邻居：所属模块、规则、流程、系统、角色、来源
+  → 获取二跳邻居：上下游流程、相关页面、冲突规则、替代版本
+  → 收集 source_refs
+  → 做 permission_check
+  → 做 conflict_check
+  → 生成 Markdown
+  → 写入 documented_by 关系
+```
+
+示例：生成 `modules/finance/flows/refund-handling.md`。
+
+```text
+Entity: 退款流程
+  → belongs_to: finance, customer_service
+  → uses_rule: 退款规则 V3
+  → depends_on: 发票状态、审批系统、合同负责人
+  → owned_by: 财务运营
+  → conflicts_with: 旧退款 FAQ
+  → source_of: refund-policy-v3, cs-faq-2026
+  → documented_by: modules/finance/flows/refund-handling.md
+```
+
+这样生成的页面才不是普通总结，而是带证据、带结构、带边界的知识页面。
+
+### Agent 工具如何使用 Business Graph
+
+Agent 不应该只依赖向量召回，而应该按任务选择工具。
+
+```text
+事实问答：wiki_search → wiki_read → evidence_check
+概念解释：entity_lookup → wiki_read → source_lookup
+流程分析：flow_lookup → graph_neighbors → wiki_read
+规则冲突：rule_lookup → conflict_check → owner_lookup
+影响分析：entity_lookup → graph_traverse → affected_pages
+权限判断：permission_check → wiki_read / restricted_response
+反写更新：source_read → extract_facts → graph_update → wiki_update
+```
+
+建议增加这些 Graph 工具：
+
+```python
+entity_lookup(name, type=None, module=None)
+graph_neighbors(entity_id, depth=1, relation_types=None)
+graph_path(from_entity, to_entity)
+impact_analysis(entity_id, change_type=None)
+fact_sources(entity_id)
+fact_history(entity_id)
+conflict_check(entity_id)
+stale_check(entity_id)
+owner_lookup(entity_id)
+```
+
+### 实现路线
+
+#### 阶段 1：轻量事实图谱
+
+目标：不引入图数据库，先把事实治理能力跑通。
+
+任务：
+
+1. 建立 `entity`、`relation`、`source_ref`、`wiki_page` 四张表。
+2. 为每个文档生成稳定 `source_id` 和 `content_hash`。
+3. 抽取模块、概念、规则、流程、系统、角色、指标。
+4. 建立 `belongs_to`、`uses_rule`、`depends_on`、`owned_by`、`source_of`、`documented_by`。
+5. 每条关键事实必须带 source_refs。
+6. Wiki 页面 frontmatter 写入 entity_ids、source_ref_ids、owner、permission_scope、confidence。
+7. 实现 `entity_lookup`、`wiki_neighbors`、`evidence_check`、`permission_check`。
+
+验收：
+
+```text
+输入一个业务概念，能找到定义、所属模块、来源资料、相关流程和对应 Wiki 页面。
+输入一条规则，能找到使用它的流程、页面、负责人和来源证据。
+```
+
+#### 阶段 2：Graph 驱动 Wiki Compiler
+
+目标：让页面生成不再依赖纯文本总结，而是由 Graph 组织上下文。
+
+任务：
+
+1. 根据 entity 类型自动选择页面模板。
+2. 根据关系生成相关页面链接。
+3. 根据 source_refs 生成来源证据区。
+4. 根据 `conflicts_with` 生成未确认问题或冲突提示。
+5. 根据 `supersedes` 和 valid_from / valid_to 标记新旧版本。
+6. 根据权限生成公开版、内部版或受限版页面。
+7. 生成页面后写回 `documented_by` 关系。
+
+验收：
+
+```text
+页面不是孤立 Markdown，而能稳定链接到模块、概念、流程、规则、来源和负责人。
+页面中的关键事实可以被 evidence_check 追溯。
+```
+
+#### 阶段 3：增量更新和影响分析
+
+目标：让业务变化能驱动 Wiki 局部更新。
+
+任务：
+
+1. 监听文档变化、规则变化、接口变化、指标口径变化。
+2. 对新旧 source 做 diff。
+3. 识别 affected entities。
+4. 通过关系找到 affected pages。
+5. 对过期事实标记 stale，不直接删除。
+6. 对替代关系写入 `supersedes`。
+7. 对冲突关系写入 `conflicts_with`。
+8. 简单变化自动 patch，复杂变化进入 Owner 审核。
+9. 修复记录写入 Error Book。
+
+验收：
+
+```text
+修改一条规则后，系统能列出直接影响页面、间接影响页面、需要人工确认的问题和建议 patch。
+```
+
+#### 阶段 4：图数据库增强
+
+当关系查询明显变复杂后，再引入图数据库或图扩展。
+
+可选路线：
+
+1. PostgreSQL + pgvector + FTS：适合 MVP，部署简单。
+2. PostgreSQL + Apache AGE：适合想保留 PostgreSQL，同时需要 openCypher 查询的场景。
+3. Neo4j：适合强图查询、图可视化、Text-to-Cypher、复杂路径分析。
+4. FalkorDB：适合需要高性能图查询和 GraphRAG 后端的场景。
+
+不要为了架构完整而提前引入图数据库。只有当出现以下需求时再升级：
+
+```text
+跨 3 层以上关系的影响分析变多
+需要频繁做路径查询和依赖分析
+需要图可视化辅助人工治理
+需要 Text-to-Cypher / GraphRAG 查询
+关系规模超过关系表维护舒适区
+```
+
+### 可参考的开源项目
+
+| 项目 | 可参考点 |
+|---|---|
+| Microsoft GraphRAG | 从非结构化文本抽取实体、关系、声明，并用于 Global / Local Search。 |
+| Neo4j LLM Graph Builder | 从 PDF、文档、网页等资料构建知识图谱，并支持可视化和 Chat with Data。 |
+| LlamaIndex PropertyGraphIndex | 在 RAG 框架中构建属性图谱，支持向量检索、图检索、Text-to-Cypher 和自定义检索器。 |
+| Graphiti / Zep Graphiti | 面向 Agent Memory 的时间图谱，强调事实有效期、增量更新、来源追踪和历史事实保留。 |
+| LightRAG | 轻量 GraphRAG、混合检索、多后端存储和 WebUI 形态。 |
+| Apache AGE | 在 PostgreSQL 上增加图查询能力，适合从关系表平滑演进。 |
+| FalkorDB | 面向知识图谱和 GraphRAG 的图数据库，可作为高性能图后端参考。 |
+
+### 第一版落地建议
+
+第一版不要把 Business Graph 做成一个庞大的知识图谱平台，而要把它做成“Wiki 编译器和 Agent 工具层的事实索引”。
+
+推荐优先级：
+
+```text
+必须做：entity / relation / source_ref / wiki_page
+必须做：source_refs、owner、permission_scope、confidence、status
+必须做：evidence_check、conflict_check、permission_check、wiki_neighbors
+可以延后：复杂图数据库、图算法、社区发现、图可视化
+可以延后：自动裁决冲突、自动合并规则、全量组织级知识图谱
+```
+
+最终定位可以概括为：
+
+```text
+Business Graph 不是为了让知识库看起来更高级。
+它是为了让 LLM-Wiki 从“文档总结系统”升级为“可验证、可追溯、可更新、可治理的 Agent 外部记忆系统”。
+```
 
 ## 四、第一批 Wiki 页面生成
 
@@ -223,16 +645,16 @@ LLM-Wiki 要成为 Agent 的外部记忆，必须工具化。Agent 不能只靠�
 ### Agent 应该执行
 
 ```python
-wiki_search("退款流程", module="finance")
-wiki_read("module-map/index.md")
+wiki_search('退款流程', module='finance')
+wiki_read('module-map/index.md')
 
-wiki_read("modules/finance/flows/refund-handling.md")
-wiki_read("modules/customer_service/flows/refund-request-handling.md")
-source_search("退款 例外 补偿 审批")
-source_read("source_id:refund-policy-v3")
-source_read("source_id:customer-service-faq")
-conflict_check("退款处理")
-evidence_check("modules/finance/flows/refund-handling.md")
+wiki_read('modules/finance/flows/refund-handling.md')
+wiki_read('modules/customer_service/flows/refund-request-handling.md')
+source_search('退款 例外 补偿 审批')
+source_read('source_id:refund-policy-v3')
+source_read('source_id:customer-service-faq')
+conflict_check('退款处理')
+evidence_check('modules/finance/flows/refund-handling.md')
 ```
 
 ### 探索结束后可能更新
